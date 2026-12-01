@@ -1,0 +1,90 @@
+{
+  "version": 4,
+  "buttons": {
+    "Up": {
+      "type": "keys",
+      "value": "up",
+      "trigger": "press"
+    },
+    "Down": {
+      "type": "keys",
+      "value": "down",
+      "trigger": "press"
+    },
+    "Left": {
+      "type": "keys",
+      "value": "left",
+      "trigger": "press"
+    },
+    "Right": {
+      "type": "keys",
+      "value": "right",
+      "trigger": "press"
+    },
+    "Ok": {
+      "type": "keys",
+      "value": "enter",
+      "trigger": "press"
+    },
+    "Back": {
+      "type": "keys",
+      "value": "esc",
+      "trigger": "press"
+    },
+    "Home": {
+      "type": "app_prev",
+      "value": "",
+      "trigger": "press"
+    },
+    "Menu": {
+      "type": "keys",
+      "value": "apps",
+      "trigger": "press"
+    },
+    "VolumeUp": {
+      "type": "keys",
+      "value": "ctrl+[",
+      "trigger": "press"
+    },
+    "VolumeDown": {
+      "type": "keys",
+      "value": "ctrl+]",
+      "trigger": "press"
+    },
+    "Mute": {
+      "type": "app_next",
+      "value": "",
+      "trigger": "press"
+    },
+    "PlayPause": {
+      "type": "keys",
+      "value": "playpause",
+      "trigger": "press"
+    },
+    "Power": {
+      "type": "none",
+      "value": "",
+      "trigger": "press"
+    },
+    "YouTube": {
+      "type": "none",
+      "value": "",
+      "trigger": "press"
+    },
+    "Netflix": {
+      "type": "none",
+      "value": "",
+      "trigger": "press"
+    },
+    "Custom": {
+      "type": "focus_voice",
+      "value": "",
+      "trigger": "double"
+    },
+    "Input": {
+      "type": "none",
+      "value": "",
+      "trigger": "press"
+    }
+  }
+}
