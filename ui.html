@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>遥控语音桥</title>
+<style>
+  :root {
+    --bg: #f5f7fa;
+    --card: #ffffff;
+    --line: #e3e8ef;
+    --text: #182230;
+    --muted: #667085;
+    --blue: #2563eb;
+    --blue-soft: #eff4ff;
+    --green: #12b76a;
+    --green-soft: #ecfdf3;
+    --red: #f04438;
+    --red-soft: #fef3f2;
+    --amber: #f79009;
+    --shadow: 0 8px 28px rgba(16, 24, 40, .06);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 28px 20px 40px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 44px; height: 44px; border-radius: 14px;
+    background: linear-gradient(135deg, #2563eb, #12b76a);
+    display: grid; place-items: center; color: #fff; font-size: 22px; font-weight: 700;
+    box-shadow: 0 6px 16px rgba(37, 99, 235, .25);
+  }
+  h1 { font-size: 20px; margin: 0; letter-spacing: .2px; }
+  .sub { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+  .top-actions { display: flex; gap: 8px; }
+  .btn {
+    border: 1px solid var(--line); background: var(--card); color: var(--text);
+    padding: 9px 14px; border-radius: 10px; font-size: 13px; cursor: pointer;
+    transition: .15s ease; white-space: nowrap;
+  }
+  .btn:hover { border-color: #c7d2e0; transform: translateY(-1px); }
+  .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .btn.primary:hover { background: #1d4ed8; }
+  .btn.danger { background: var(--red-soft); border-color: #fecdca; color: var(--red); }
+  .btn.ghost { background: transparent; }
+  .btn.tiny { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+
+  .grid { display: grid; grid-template-columns: 1.3fr .95fr; gap: 16px; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+    padding: 18px; box-shadow: var(--shadow);
+  }
+  .card h2 { font-size: 13px; margin: 0 0 14px; color: var(--muted); font-weight: 600; letter-spacing: .4px; text-transform: uppercase; }
+
+  .status-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+  @media (max-width: 720px) { .status-row { grid-template-columns: repeat(2, 1fr); } }
+  .status {
+    border: 1px solid var(--line); border-radius: 14px; padding: 12px;
+    display: flex; align-items: center; gap: 10px; background: #fbfcfe;
+  }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #98a2b3; flex: none; }
+  .dot.on { background: var(--green); box-shadow: 0 0 0 4px var(--green-soft); }
+  .dot.warn { background: var(--amber); box-shadow: 0 0 0 4px #fffaeb; }
+  .dot.off { background: var(--red); box-shadow: 0 0 0 4px var(--red-soft); }
+  .status .label { font-size: 12px; color: var(--muted); }
+  .status .value { font-size: 13px; font-weight: 600; margin-top: 2px; }
+
+  .voice-card { display: flex; align-items: center; gap: 18px; padding: 8px 0 2px; }
+  .orb {
+    width: 92px; height: 92px; border-radius: 50%; flex: none;
+    background: radial-gradient(circle at 35% 30%, #ffffff, #dbeafe 45%, #bfdbfe);
+    display: grid; place-items: center; position: relative;
+    border: 1px solid #cfe0ff;
+  }
+  .orb::after {
+    content: ""; position: absolute; inset: -6px; border-radius: 50%;
+    border: 2px solid rgba(37, 99, 235, .15); opacity: 0;
+  }
+  .orb.active::after { animation: pulse 1.4s ease-out infinite; opacity: 1; }
+  @keyframes pulse { 0% { transform: scale(.9); opacity: .8; } 100% { transform: scale(1.15); opacity: 0; } }
+  .orb span { font-size: 34px; }
+  .meter { flex: 1; }
+  .meter-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .bar { height: 12px; border-radius: 999px; background: #eef2f7; overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 0%; border-radius: 999px; background: linear-gradient(90deg, #12b76a, #2563eb); transition: width .12s linear; }
+  .hint { font-size: 12px; color: var(--muted); line-height: 1.6; margin-top: 10px; }
+  .chip {
+    display: inline-block; padding: 2px 9px; border-radius: 999px; margin-right: 6px;
+    background: #eef2f7; color: #475467; font-size: 11.5px; font-weight: 600;
+  }
+  .chip.live { background: var(--green-soft); color: #067647; box-shadow: 0 0 0 3px rgba(18, 183, 106, .12); }
+
+  .form { display: grid; gap: 12px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+  select, input[type=text], input[type=number] {
+    width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px;
+    background: #fff; font-size: 13px; color: var(--text); outline: none;
+  }
+  select:focus, input:focus { border-color: #93b4ff; box-shadow: 0 0 0 3px rgba(37, 99, 235, .1); }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .hotkey-row { display: flex; gap: 8px; align-items: center; }
+  .hotkey-row input { flex: 1; }
+  .hotkey-row .btn { flex: none; white-space: nowrap; }
+  .save-row { display: flex; justify-content: flex-end; margin-top: 4px; }
+
+  .map-card { margin-top: 16px; }
+  .map-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+  .map-head h2 { margin: 0; }
+  .map-actions { display: flex; gap: 8px; }
+  .map-list { display: grid; gap: 8px; }
+  .map-row { display: flex; gap: 8px; align-items: center; }
+  .map-row.head { font-size: 11.5px; color: var(--muted); padding: 0 2px 2px; }
+  .map-row > .col-name { width: 96px; flex: none; }
+  .map-row > .col-type { width: 124px; flex: none; }
+  .map-row > .col-trigger { width: 92px; flex: none; }
+  .map-row > .col-value { flex: 1 1 160px; min-width: 0; }
+  .map-row > .col-btn { width: 44px; flex: none; }
+  .map-name {
+    font-size: 13px; font-weight: 600; padding: 7px 10px; border-radius: 9px;
+    border: 1px solid var(--line); background: #fbfcfe; transition: .18s ease;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  @media (max-width: 640px) {
+    .map-row { flex-wrap: wrap; }
+    .map-row.head { display: none; }
+    .map-row > .col-name { width: calc(50% - 4px); }
+    .map-row > .col-type { width: calc(50% - 4px); }
+    .map-row > .col-trigger { width: calc(50% - 4px); }
+    .map-row > .col-value { flex: 1 1 calc(100% - 52px); }
+    .map-row > .col-btn { width: 44px; }
+  }
+  .map-name.flash { background: var(--green-soft); border-color: #a6f4c5; color: #067647; }
+  .map-empty { color: var(--muted); font-size: 12.5px; padding: 16px 2px; }
+
+  .stt-card { margin-top: 16px; }
+  .stt-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  @media (max-width: 640px) { .stt-grid { grid-template-columns: 1fr; } }
+  .switch { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 8px 0; cursor: pointer; }
+  .switch input { width: 16px; height: 16px; accent-color: var(--blue); }
+  .stt-last { margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: #fbfcfe; }
+  .stt-last .label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .stt-text { font-size: 14px; line-height: 1.65; min-height: 22px; word-break: break-word; }
+  .stt-text.empty { color: var(--muted); }
+
+  .log-card { margin-top: 16px; }  .log-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .log {
+    height: 178px; overflow: auto; background: #0f172a; color: #cbd5e1;
+    border-radius: 12px; padding: 12px 14px; font-family: "Cascadia Mono", Consolas, monospace;
+    font-size: 12px; line-height: 1.7; white-space: pre-wrap;
+  }
+  .log .t { color: #64748b; margin-right: 8px; }
+  .log .ok { color: #6ee7b7; }
+  .log .warn { color: #fcd34d; }
+  .log .err { color: #fca5a5; }
+  .footer { margin-top: 18px; color: var(--muted); font-size: 11.5px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">R</div>
+      <div>
+        <h1>遥控语音桥</h1>
+        <div class="sub">蓝牙遥控器 · 电脑语音输入 / 按键控制</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button class="btn" onclick="openSound()">声音设置</button>
+      <button class="btn" id="btnStart" onclick="startAll()">启动</button>
+      <button class="btn danger" id="btnStop" onclick="stopAll()">停止</button>
+    </div>
+  </header>
+
+  <div class="status-row">
+    <div class="status"><div class="dot" id="dotDevice"></div><div><div class="label">遥控器</div><div class="value" id="valDevice">检查中…</div></div></div>
+    <div class="status"><div class="dot" id="dotVoice"></div><div><div class="label">语音桥接</div><div class="value" id="valVoice">未启动</div></div></div>
+    <div class="status"><div class="dot" id="dotButtons"></div><div><div class="label">按键通道</div><div class="value" id="valButtons">未启动</div></div></div>
+    <div class="status"><div class="dot" id="dotStt"></div><div><div class="label">文字识别</div><div class="value" id="valStt">检查中…</div></div></div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>语音</h2>
+      <div class="voice-card">
+        <div class="orb" id="orb"><span>🎙️</span></div>
+        <div class="meter">
+          <div class="meter-head"><span>麦克风电平</span><span id="levelText">0%</span></div>
+          <div class="bar"><i id="levelBar"></i></div>
+          <div class="hint">
+            <span class="chip" id="talkBadge">按住说话</span>
+            <b>按住</b>语音键说话，松手结束；<b>连点两次</b>进入免手持长对话，可以一直说，再按一次结束。
+            声音写入 <b>CABLE Input</b>，输入法从 <b>CABLE Output</b> 读取。
+          </div>
+        </div>
+      </div>
+
+      <div class="form" style="margin-top:16px">
+        <div class="field">
+          <label>虚拟声卡输出设备</label>
+          <select id="device"></select>
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label>语音增益</label>
+            <input id="gain" type="number" step="0.5" min="1" max="12" value="4">
+          </div>
+          <div class="field">
+            <label>识别方式</label>
+            <select id="voiceOutput" onchange="onVoiceOutputChange()">
+              <option value="local">本地识别（whisper）</option>
+              <option value="hotkey">交给输入法</option>
+            </select>
+          </div>
+        </div>
+        <div class="field" id="hotkeyField">
+          <label>输入法语音热键</label>
+          <div class="hotkey-row">
+            <input id="hotkey" type="text" placeholder="例如 win,h 或 ctrl,win">
+            <button class="btn tiny ghost" onclick="presetHotkey('win,h')">Win+H</button>
+            <button class="btn tiny ghost" onclick="presetHotkey('ctrl,win')">微信输入法</button>
+          </div>
+          <div class="hint" id="hotkeyHint">按住语音键时按下这组键，松手时松开；用逗号分隔，例如 <b>win,h</b>。</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="longTalk" onchange="saveConfig()"> 连点两次语音键开启长对话（免手持，再按一次结束）</label>
+        <label class="switch"><input type="checkbox" id="autoFocus" onchange="saveConfig()"> 按下语音键时自动把光标放进输入框（不用鼠标点）</label>
+        <div class="hint" style="margin-top:-4px">
+          浏览器、WorkBuddy、VS Code 这类程序能精确找到输入框（约 100ms）；
+          微信、企业微信是自绘界面，系统看不到它的输入框，需要手动点一下。
+        </div>
+        <div class="save-row"><button class="btn" onclick="saveConfig()">保存设置</button></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>按键通道</h2>
+      <div class="hint" style="margin-top:0">
+        G9N9N 的普通键走 HID over GATT，Windows 会独占该服务，普通程序读不到。
+        本应用改用蓝牙栈的 <b>BthPort ETW</b> 事件读取原始按键，因此需要管理员权限。
+      </div>
+      <div class="hint" id="adminHint"></div>
+      <div style="display:flex; gap:8px; margin-top:14px; flex-wrap:wrap">
+        <button class="btn tiny" id="btnDetect" onclick="toggleDetect()">按键测试模式</button>
+        <button class="btn tiny ghost" onclick="testFocus()">试一下聚焦输入框</button>
+        <button class="btn tiny ghost" onclick="openSound()">打开声音设置</button>
+      </div>
+      <div class="hint" id="focusHint">「试一下聚焦」会把光标送进当前程序的输入框，用来确认这个程序能不能自动定位。</div>
+      <div class="hint">测试模式下只记录按下了哪个键、不执行映射，用来确认遥控器和电脑是否对得上。</div>
+      <div class="hint">
+        方向键<b>按一下＝一次真实方向键</b>（翻页、移动选中），按几下就是几下；
+        <b>按住不放</b>则转成鼠标滚轮持续滚动（左右键仍是连续翻页），松手立即停。
+        翻页键、音量键按住是连续触发；回车、返回这类键按住也只算一次，避免误发一串。
+      </div>
+      <div class="row2" style="margin-top:14px">
+        <div class="field">
+          <label>按住方向键时</label>
+          <select id="arrowMode" onchange="saveKeySettings()">
+            <option value="scroll">平滑滚动页面（推荐）</option>
+            <option value="key">继续按方向键</option>
+            <option value="wheel">短按也用滚轮</option>
+          </select>
+          <div class="hint">推荐项：短按发真实方向键（PPT 能翻页、列表能选中），按住改成滚轮，只滚页面不动焦点，速度均匀也不会被页面吸附抢回去。选「继续按方向键」则长按连续翻页；选「短按也用滚轮」会让 PPT 这类只认键盘的页面失效。</div>
+        </div>
+        <div class="field">
+          <label>按住滚动速度</label>
+          <select id="scrollSpeed" onchange="saveKeySettings()">
+            <option value="0.16">慢</option>
+            <option value="0.10">标准</option>
+            <option value="0.06">快</option>
+          </select>
+          <div class="hint">按住时每滚一格的间隔，越小滚得越快。慢 = 更细腻，快 = 更赶路。</div>
+        </div>
+      </div>
+      <div class="hint" id="lagHint"></div>
+    </div>
+  </div>
+
+  <div class="card stt-card">
+    <div class="map-head">
+      <h2>语音转文字</h2>
+      <div class="map-actions">
+        <button class="btn tiny ghost" data-act="type-test" onclick="typeTest()">试打一句</button>
+        <button class="btn tiny ghost" id="btnSttCheck" onclick="checkStt()">识别自检</button>
+        <button class="btn tiny primary" onclick="saveStt()">保存</button>
+      </div>
+    </div>
+    <div class="hint" id="imeHint" style="margin-top:0"></div>
+    <div class="stt-grid">
+      <label class="switch"><input type="checkbox" id="sttEnabled" onchange="saveStt()"> 松手后自动转成文字</label>
+      <label class="switch"><input type="checkbox" id="sttAutoType" onchange="saveStt()"> 直接输入到当前光标位置</label>
+      <div class="field">
+        <label>识别模型</label>
+        <select id="sttModel" onchange="saveStt()">
+          <option value="tiny">tiny · 最快（约 75 MB）</option>
+          <option value="base">base · 较快（约 145 MB）</option>
+          <option value="small">small · 推荐（约 480 MB）</option>
+          <option value="medium">medium · 最准但慢（约 1.5 GB）</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>语言</label>
+        <select id="sttLang" onchange="saveStt()">
+          <option value="zh">中文</option>
+          <option value="auto">自动判断</option>
+          <option value="en">英文</option>
+        </select>
+      </div>
+      <label class="switch"><input type="checkbox" id="sttCopy" onchange="saveStt()"> 同时复制到剪贴板</label>
+    </div>
+    <div class="stt-last">
+      <div class="label">最近识别</div>
+      <div class="stt-text empty" id="sttText">还没有识别结果</div>
+    </div>
+    <div class="hint" id="sttLocalHint">识别在本地 CPU 上跑，不上传录音。首次使用会下载模型（走 hf-mirror），下完后完全离线可用。</div>
+  </div>
+
+  <div class="card map-card">
+    <div class="map-head">
+      <h2>按键映射</h2>
+      <div class="map-actions">
+        <button class="btn tiny ghost" onclick="resetMap()">恢复默认</button>
+        <button class="btn tiny ghost" onclick="saveMapAsDefault()" title="把当前这套按键存成出厂默认，换电脑拉代码就是这套">存为默认</button>
+        <button class="btn tiny primary" onclick="saveMap()">保存映射</button>
+      </div>
+    </div>
+    <div class="map-row head">
+      <div class="col-name">遥控器按键</div><div class="col-type">动作类型</div><div class="col-trigger">触发</div><div class="col-value">参数</div><div class="col-btn"></div>
+    </div>
+    <div class="map-list" id="mapGrid"></div>
+    <div class="hint">参数写法：按键组合用 <b>ctrl+shift+space</b> 这种形式；音量填 <b>up / down / mute</b>；鼠标填 <b>scroll_up / scroll_down / click / right</b>。「触发」列选<b>连按两下</b>时，第一下只算一半，默认 0.6 秒内再按一下才执行——专门用来防手指蹭到。按下遥控器按键时，对应行会闪一下，方便对照。</div>
+  </div>
+
+  <div class="card log-card">
+    <div class="log-head">
+      <h2 style="margin:0">运行日志</h2>
+      <button class="btn ghost" onclick="clearLog()">清空</button>
+    </div>
+    <div class="log" id="log"></div>
+  </div>
+
+  <div class="footer">语音走微信输入法 · 按键可逐键自定义</div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let detectMode = false;
+let mapData = null;
+let lastFlash = 0;
+
+async function api(path, body) {
+  const opt = body ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {};
+  const res = await fetch(path, opt);
+  return res.json();
+}
+
+function fmtTime(ts) {
+  const d = new Date(ts * 1000);
+  return d.toTimeString().slice(0, 8);
+}
+
+function renderLogs(logs) {
+  const el = $('log');
+  el.innerHTML = logs.map(l => {
+    const cls = l.level === 'error' ? 'err' : l.level === 'warning' ? 'warn' : (l.text.includes('就绪') || l.text.includes('已启动') ? 'ok' : '');
+    return `<div><span class="t">${fmtTime(l.time)}</span><span class="${cls}">${escapeHtml(l.text)}</span></div>`;
+  }).join('');
+  el.scrollTop = el.scrollHeight;
+}
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+async function loadMap() {
+  mapData = await api('/api/map');
+  const grid = $('mapGrid');
+  grid.innerHTML = mapData.order.map(key => {
+    const action = mapData.buttons[key] || {type: 'none', value: ''};
+    const options = mapData.action_types.map(t =>
+      `<option value="${t.type}" ${t.type === action.type ? 'selected' : ''}>${escapeHtml(t.label)}</option>`).join('');
+    const hint = (mapData.action_types.find(t => t.type === action.type) || {}).hint || '';
+    const triggers = mapData.trigger_labels || {press: '按一下', double: '连按两下'};
+    const curTrigger = action.trigger || 'press';
+    const triggerOptions = Object.keys(triggers).map(t =>
+      `<option value="${t}" ${t === curTrigger ? 'selected' : ''}>${escapeHtml(triggers[t])}</option>`).join('');
+    return `<div class="map-row">
+      <div class="map-name col-name" data-btn="${key}">${escapeHtml(mapData.labels[key] || key)}</div>
+      <select class="col-type" data-key="${key}" data-role="type">${options}</select>
+      <select class="col-trigger" data-key="${key}" data-role="trigger">${triggerOptions}</select>
+      <input class="col-value" type="text" data-key="${key}" data-role="value" value="${escapeHtml(action.value)}" placeholder="${escapeHtml(hint)}">
+      <button class="btn tiny ghost col-btn" data-key="${key}" onclick="testAction('${key}')">试</button>
+    </div>`;
+  }).join('');
+  grid.querySelectorAll('select[data-role=type]').forEach(sel => {
+    sel.addEventListener('change', () => {
+      const key = sel.dataset.key;
+      const type = sel.value;
+      const hint = (mapData.action_types.find(t => t.type === type) || {}).hint || '';
+      grid.querySelector(`input[data-key="${key}"][data-role=value]`).placeholder = hint;
+    });
+  });
+}
+
+function collectMap() {
+  const buttons = {};
+  mapData.order.forEach(key => {
+    const type = document.querySelector(`select[data-key="${key}"][data-role=type]`).value;
+    const value = document.querySelector(`input[data-key="${key}"][data-role=value]`).value.trim();
+    const trigger = document.querySelector(`select[data-key="${key}"][data-role=trigger]`).value;
+    buttons[key] = {type, value, trigger};
+  });
+  return buttons;
+}
+
+async function saveMap() {
+  await api('/api/map', {buttons: collectMap()});
+  await loadMap();
+  refresh();
+}
+
+async function resetMap() {
+  await api('/api/reset-map', {});
+  await loadMap();
+  refresh();
+}
+
+async function saveMapAsDefault() {
+  await api('/api/map', {buttons: collectMap()});
+  await loadMap();
+  await api('/api/map/default', {});
+  refresh();
+}
+
+async function testAction(key) {
+  const type = document.querySelector(`select[data-key="${key}"][data-role=type]`).value;
+  const value = document.querySelector(`input[data-key="${key}"][data-role=value]`).value.trim();
+  await api('/api/test-action', {type, value});
+  refresh();
+}
+
+function flashButton(button) {
+  const el = document.querySelector(`.map-name[data-btn="${button}"]`);
+  if (!el) return;
+  el.classList.add('flash');
+  setTimeout(() => el.classList.remove('flash'), 320);
+  el.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+}
+
+function renderStt(st) {
+  if (!st) return;
+  if (!window._sttLoaded) {
+    $('sttEnabled').checked = !!st.enabled;
+    $('sttAutoType').checked = !!st.auto_type;
+    $('sttCopy').checked = !!st.copy;
+    if (st.model) $('sttModel').value = st.model;
+    if (st.language) $('sttLang').value = st.language;
+    if (st.voice_output) $('voiceOutput').value = st.voice_output;
+    if (typeof st.hotkey === 'string') $('hotkey').value = st.hotkey;
+    $('longTalk').checked = st.long_talk !== false;
+    $('autoFocus').checked = st.auto_focus_input !== false;
+    applyVoiceOutputState(st.voice_output || 'local');
+    window._sttLoaded = true;
+  }
+  let text = '未启用', dot = '';
+  if (st.enabled) {
+    if (st.ready) { text = '就绪'; dot = 'on'; }
+    else if (st.loading) { text = '加载中…'; dot = 'warn'; }
+    else if (st.error) { text = '加载失败'; dot = 'off'; }
+    else { text = '待加载'; dot = 'warn'; }
+  }
+  $('valStt').textContent = text;
+  $('dotStt').className = 'dot ' + dot;
+  const el = $('sttText');
+  if (st.last_text) {
+    el.textContent = st.last_text;
+    el.classList.remove('empty');
+  } else {
+    el.textContent = st.error ? ('模型加载失败：' + st.error) : '还没有识别结果';
+    el.classList.add('empty');
+  }
+}
+
+function applyVoiceOutputState(mode) {
+  const local = mode !== 'hotkey';
+  ['sttEnabled', 'sttAutoType', 'sttCopy', 'sttModel', 'sttLang'].forEach(id => {
+    const el = $(id);
+    if (el) el.disabled = !local;
+  });
+  $('hotkeyField').style.display = local ? 'none' : '';
+  $('sttLocalHint').style.display = local ? '' : 'none';
+  const ime = $('imeHint');
+  if (local) {
+    ime.style.display = 'none';
+    ime.textContent = '';
+  } else {
+    ime.style.display = '';
+    ime.innerHTML = '音频照常写进 <b>CABLE Input</b>，输入法从 <b>CABLE Output</b> 读走并自己识别上屏。'
+      + '程序只负责按住快捷键，不参与识别，也拿不到文字。';
+  }
+}
+
+function onVoiceOutputChange() {
+  applyVoiceOutputState($('voiceOutput').value);
+  saveConfig();
+}
+
+function presetHotkey(value) {
+  $('hotkey').value = value;
+  saveConfig();
+}
+
+async function saveStt() {
+  await api('/api/stt', {
+    enabled: $('sttEnabled').checked,
+    auto_type: $('sttAutoType').checked,
+    copy: $('sttCopy').checked,
+    model: $('sttModel').value,
+    language: $('sttLang').value
+  });
+  refresh();
+}
+
+let typingTest = false;
+async function typeTest() {
+  if (typingTest) return;
+  typingTest = true;
+  const btn = document.querySelector('button[data-act="type-test"]');
+  let left = 3;
+  btn.textContent = `${left} 秒后输入…`;
+  const timer = setInterval(async () => {
+    left -= 1;
+    if (left > 0) { btn.textContent = `${left} 秒后输入…`; return; }
+    clearInterval(timer);
+    btn.textContent = '试打一句';
+    typingTest = false;
+    await api('/api/type-text', {text: '这是遥控器输入测试：你好，中文和标点都能打。'});
+    refresh();
+  }, 1000);
+}
+
+async function checkStt() {
+  const btn = $('btnSttCheck');
+  btn.disabled = true;
+  btn.textContent = '识别中…';
+  try {
+    const r = await api('/api/stt-check');
+    const el = $('sttText');
+    el.classList.remove('empty');
+    el.textContent = r.ok
+      ? `${r.text}`
+      : `自检失败：${r.error || '没有识别出文字'}`;
+  } catch (e) {
+    $('sttText').textContent = '自检请求失败：' + e;
+  }
+  btn.disabled = false;
+  btn.textContent = '识别自检';
+  refresh();
+}
+
+async function refresh() {
+  try {
+    const s = await api('/api/status');
+    $('valDevice').textContent = s.device_connected ? '已连接' : '未连接';
+    $('dotDevice').className = 'dot ' + (s.device_connected ? 'on' : 'off');
+    $('valVoice').textContent = s.voice_running ? '运行中' : '未启动';
+    $('dotVoice').className = 'dot ' + (s.voice_running ? 'on' : (s.voice_error ? 'off' : ''));
+    let btnText = '未启动', btnDot = '';
+    if (s.buttons_running) { btnText = s.detect_mode ? '测试模式' : '运行中'; btnDot = 'on'; }
+    else if (!s.admin) { btnText = '需要管理员权限'; btnDot = 'warn'; }
+    else if (s.buttons_error) { btnText = '启动失败'; btnDot = 'off'; }
+    $('valButtons').textContent = btnText;
+    $('dotButtons').className = 'dot ' + btnDot;
+    $('adminHint').innerHTML = s.admin
+      ? '✅ 当前已是管理员权限，按键通道可用。'
+      : '⚠️ 当前不是管理员权限，普通键读不到。请关闭本窗口，改用 <b>run_lite.bat</b> 启动。';
+    const pct = Math.round((s.level || 0) * 100);
+    $('levelBar').style.width = Math.min(100, pct) + '%';
+    $('levelText').textContent = pct + '%';
+    const hf = !!s.hands_free;
+    $('talkBadge').textContent = hf ? '长对话进行中' : '按住说话';
+    $('talkBadge').className = 'chip' + (hf ? ' live' : '');
+    $('orb').classList.toggle('active', pct > 8 || hf);
+    $('lagHint').textContent = (s.button_lag_ms != null)
+      ? `最近一次按键从遥控器到电脑约 ${Math.round(s.button_lag_ms)} ms（200 ms 以内基本感觉不到延迟）。`
+      : '';
+    $('btnStart').disabled = s.voice_running;
+    $('btnStop').disabled = !s.voice_running && !s.buttons_running;
+    detectMode = !!s.detect_mode;
+    $('btnDetect').textContent = detectMode ? '退出测试模式' : '按键测试模式';
+    $('btnDetect').classList.toggle('primary', detectMode);
+    if (s.last_button && s.last_button_at > lastFlash) {
+      lastFlash = s.last_button_at;
+      flashButton(s.last_button);
+    }
+    if (!window._devicesLoaded && s.devices && s.devices.length) {
+      $('device').innerHTML = s.devices.map(d => {
+        const selected = d === s.config.output_device || d.startsWith(s.config.output_device);
+        return `<option value="${escapeHtml(d)}" ${selected ? 'selected' : ''}>${escapeHtml(d)}</option>`;
+      }).join('');
+      window._devicesLoaded = true;
+    }
+    renderLogs(s.logs || []);
+    renderStt(s.stt);
+    renderKeySettings(s.config);
+  } catch (e) {
+    // 服务可能刚启动
+  }
+}
+
+async function startAll() { await api('/api/start', {}); refresh(); }
+async function stopAll() { await api('/api/stop', {}); refresh(); }
+async function openSound() { await api('/api/open-sound', {}); }
+async function clearLog() { await api('/api/clear-log', {}); refresh(); }
+async function toggleDetect() { detectMode = !detectMode; await api('/api/detect', {enabled: detectMode}); refresh(); }
+async function testFocus() {
+  const hint = $('focusHint');
+  hint.textContent = '正在找输入框…';
+  try {
+    const r = await api('/api/focus-test', {});
+    hint.textContent = (r.ok ? '✓ 光标已就位：' : '✗ 失败：') + (r.note || '');
+  } catch (e) {
+    hint.textContent = '✗ 测试失败：' + e;
+  }
+}
+async function saveConfig() {
+  await api('/api/config', {
+    output_device: $('device').value,
+    gain: parseFloat($('gain').value) || 4,
+    voice_hotkey: $('hotkey').value.trim(),
+    voice_output: $('voiceOutput').value,
+    long_talk: $('longTalk').checked,
+    auto_focus_input: $('autoFocus').checked
+  });
+  refresh();
+}
+
+function renderKeySettings(cfg) {
+  if (!cfg || window._keyLoaded) return;
+  $('arrowMode').value = cfg.arrow_mode || 'scroll';
+  const opts = Array.from($('scrollSpeed').options).map(o => parseFloat(o.value));
+  const cur = parseFloat(cfg.scroll_interval || 0.10);
+  const best = opts.reduce((a, b) => Math.abs(b - cur) < Math.abs(a - cur) ? b : a);
+  $('scrollSpeed').value = String(best);
+  window._keyLoaded = true;
+}
+
+async function saveKeySettings() {
+  await api('/api/config', {
+    arrow_mode: $('arrowMode').value,
+    scroll_interval: parseFloat($('scrollSpeed').value)
+  });
+  refresh();
+}
+
+loadMap();
+refresh();
+setInterval(refresh, 700);
+</script>
+</body>
+</html>

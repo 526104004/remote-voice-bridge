@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 本地语音模型（体积大，首次运行按需下载）
+models/
+
+# 本机运行时配置（含遥控器 MAC、声卡名等，因机而异）
+lite_config.json
+button_map.json
+
+# 调试录音与日志
+_*.wav
+*.log
+
+# 临时文件
+.scratch/

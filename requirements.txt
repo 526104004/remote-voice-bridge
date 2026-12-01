@@ -1,0 +1,25 @@
+# 遥控语音桥 · 必需依赖
+# 安装：python -m pip install -r requirements.txt
+# 只想用微信输入法/任意输入法的话，装这一份就够了。
+
+# 音频
+sounddevice
+numpy
+
+# 剪贴板、COM 初始化
+pywin32
+
+# 聚焦输入框（UI Automation）
+comtypes
+
+# 蓝牙：连遥控器的 ATVV 语音服务
+winrt-runtime
+winrt-Windows.Foundation
+winrt-Windows.Foundation.Collections
+winrt-Windows.Devices.Bluetooth
+winrt-Windows.Devices.Bluetooth.Advertisement
+winrt-Windows.Devices.Bluetooth.GenericAttributeProfile
+winrt-Windows.Storage.Streams
+
+# 说明：按键与音量走 Windows SendInput，不需要 pyautogui / pycaw
+# 本地语音识别（faster-whisper）是可选的，见 requirements-local.txt

@@ -1,0 +1,14 @@
+# 可选：本地语音识别（不用输入法，自己转文字）
+# 安装：python -m pip install -r requirements-local.txt
+#
+# 只在你把「识别方式」选成「本地识别」时才需要。
+# 用微信输入法（voice_output=hotkey）完全不需要装这些 —— 省约 100 MB 依赖
+# 和约 480 MB 模型。
+
+-r requirements.txt
+
+faster-whisper
+# 4.7+ 在本机加载模型会 access violation，锁 4.6.0
+ctranslate2==4.6.0
+# 4.6.0 依赖 pkg_resources，setuptools 81+ 已移除
+setuptools<81
