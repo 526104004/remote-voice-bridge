@@ -74,6 +74,8 @@ DEFAULT_CONFIG = {
     "stt_auto_type": True,
     "stt_copy": True,
     "stt_debug_wav": False,
+    # 边听边出字：说话过程中每闭合一句就先上屏，不必等松手/结束
+    "stt_stream": True,
 }
 
 
@@ -113,6 +115,17 @@ class AppState:
         self._stt_thread = threading.Thread(target=self._stt_worker, daemon=True,
                                             name="stt-worker")
         self._stt_thread.start()
+        # 边听边出字：定时看语音流里又收到了什么，句子一闭合就先上屏
+        self._stream_lock = threading.Lock()
+        self._stream_stop = threading.Event()
+        self._stream_epoch = -1
+        self._stream_consumed = 0
+        self._stream_text = ""
+        self._stream_seg = ""
+        self._stream_prev = ""
+        self._stream_thread = threading.Thread(target=self._stream_worker, daemon=True,
+                                               name="stt-stream-worker")
+        self._stream_thread.start()
         # 防抖 + 长按连发：遥控器按住会重发报告，这里统一成确定节奏
         self.repeater = HoldRepeater(
             self._dispatch_action,
@@ -228,7 +241,133 @@ class AppState:
             self.add_log("语音已送入虚拟麦克风（%.1f 秒），等输入法上屏"
                          % (len(samples) / float(sample_rate)))
             return
+        if self._stream_on():
+            # 边听边出字模式下，句子在说话过程中就上屏了，这里只收尾
+            self._stream_finish(samples, sample_rate)
+            return
         self._stt_queue.put((samples, sample_rate))
+
+    # ---------- 边听边出字 ----------
+
+    def _stream_on(self):
+        return (self.config.get("voice_output") == "local"
+                and bool(self.config.get("stt_stream", True)))
+
+    def _stream_worker(self):
+        while not self._stream_stop.wait(0.35):
+            try:
+                self._stream_tick()
+            except Exception as exc:  # noqa: BLE001 - 实时识别出错不能拖死服务
+                self.add_log("实时识别出错：%s" % exc, "warning")
+
+    def _stream_tick(self):
+        """说话过程中：攒一点音频就整段复认一次，只把新增的字打出去。"""
+        voice = self.voice
+        if voice is None or not self._stream_on():
+            return
+        try:
+            samples, streaming, epoch = voice.snapshot()
+        except AttributeError:
+            return
+        if not streaming:
+            return
+        with self._stream_lock:
+            engine = self._ensure_stt()
+            if epoch != self._stream_epoch:
+                engine.stream_reset()
+                self._stream_epoch = epoch
+                self._stream_consumed = 0
+                self._stream_seg = ""
+                self._stream_prev = ""
+                self._stream_text = ""
+            if len(samples) <= self._stream_consumed:
+                return
+            engine.stream_append(samples[self._stream_consumed:])
+            self._stream_consumed = len(samples)
+            if engine.stream_seconds() < 1.4:
+                # 太短的音频模型只会瞎猜（开头一点噪声就能让它吐一句废话）
+                return
+            text = engine.stream_hypothesis()
+            self._stream_apply(text)
+            if engine.stream_seconds() > 8.0:
+                # 这一截已经上屏，清空缓冲重新攒，免得越长越慢
+                engine.stream_commit()
+                self._stream_seg = ""
+                self._stream_prev = ""
+
+    @staticmethod
+    def _common_prefix(left, right):
+        limit = min(len(left), len(right))
+        index = 0
+        while index < limit and left[index] == right[index]:
+            index += 1
+        return index
+
+    def _stream_apply(self, text):
+        """只把「两次复认同意的部分」打出去。
+
+        短音频上模型会先吐一版再改口（噪声开头尤其明显），直接上屏会闪。
+        取前后两次结果的最长公共前缀，认下来的才打，过程中不再回头删字。
+        """
+        previous = self._stream_prev
+        self._stream_prev = text
+        if not previous or not text:
+            return
+        if not text.startswith(self._stream_seg):
+            # 已上屏的字和新结果对不上了（开头噪声很容易这样），
+            # 说话过程中不做回删，免得边打边删晃眼睛，等收尾一次性纠正。
+            return
+        stable = self._common_prefix(previous, text)
+        if stable <= len(self._stream_seg):
+            return
+        delta = text[len(self._stream_seg):stable]
+        if not delta:
+            return
+        self._stream_seg = text[:stable]
+        self._stream_text += delta
+        if self.config.get("stt_auto_type", True) and not actions.type_text(delta):
+            self.add_log("输入文字失败，文本已复制到剪贴板：%s" % delta, "warning")
+        if self.config.get("stt_copy", True):
+            actions.copy_text(self._stream_text)
+        self.add_log("边听边出字：%s" % delta)
+
+    def _stream_finish(self, samples, sample_rate):
+        """语音结束：整段再认一版，把尾巴补上，多认错的字回删掉。"""
+        with self._stream_lock:
+            engine = self._ensure_stt()
+            if self._stream_epoch < 0:
+                # 太短的一段话，实时循环还没轮到它
+                engine.stream_reset()
+                self._stream_consumed = 0
+            elif len(samples) > self._stream_consumed:
+                engine.stream_append(samples[self._stream_consumed:])
+            seconds = engine.stream_seconds()
+            final = engine.stream_hypothesis() if seconds >= 0.3 else ""
+            if final:
+                keep = self._common_prefix(self._stream_seg, final)
+                drop = len(self._stream_seg) - keep
+                if drop:
+                    actions.backspace(drop)
+                    if drop <= len(self._stream_text):
+                        self._stream_text = self._stream_text[:-drop]
+                delta = final[keep:]
+                if delta and self.config.get("stt_auto_type", True):
+                    actions.type_text(delta)
+                self._stream_seg = final
+                self._stream_text += delta
+                if self.config.get("stt_copy", True):
+                    actions.copy_text(self._stream_text)
+            text = self._stream_text
+            engine.stream_commit()
+            self._stream_epoch = -1
+            self._stream_consumed = 0
+            self._stream_seg = ""
+            self._stream_prev = ""
+            self._stream_text = ""
+        if text:
+            self.add_log("识别完成（边听边出字）：%s" % text)
+        else:
+            self.add_log("这段录音没有识别出文字", "warning")
 
     def _stt_worker(self):
         while True:
@@ -336,6 +475,8 @@ class AppState:
             self.config["stt_auto_type"] = boolean(body["auto_type"])
         if "copy" in body:
             self.config["stt_copy"] = boolean(body["copy"])
+        if "stream" in body:
+            self.config["stt_stream"] = boolean(body["stream"])
         self.save_config()
 
         if rebuild:
@@ -711,6 +852,7 @@ class AppState:
             "engine": self.config.get("voice_output", "hotkey"),
             "auto_type": bool(self.config.get("stt_auto_type", True)),
             "copy": bool(self.config.get("stt_copy", True)),
+            "stream": bool(self.config.get("stt_stream", True)),
             "voice_output": self.config.get("voice_output", "hotkey"),
             "hotkey": self.config.get("voice_hotkey") or "",
             "long_talk": bool(self.config.get("long_talk", True)),

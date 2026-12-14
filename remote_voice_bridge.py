@@ -177,6 +177,9 @@ class RemoteVoiceBridge:
         self.long_talk = bool(long_talk)
         self.tap_window = max(0.3, float(tap_window or TAP_WINDOW))
         self.capture = []
+        self.capture_lock = threading.Lock()
+        # 每段话（按住说话 / 一次长对话）一个编号，实时识别靠它判断换没换新的一段
+        self.speech_epoch = 0
         self.ring = RingBuffer()
         self.dsp = VoiceDSP(gain)
         self.decoder = AdpcmDecoder()
@@ -278,9 +281,11 @@ class RemoteVoiceBridge:
                         self.sync_wait -= 1
                 processed = self.dsp.process(self.decoder.decode(frame))
                 self.ring.push(processed)
-                if self.utterance_cb and len(self.capture) < SAMPLE_RATE * 90:
-                    # 用处理后（高通 + 增益）的样本做识别，语音更干净
-                    self.capture.extend(processed)
+                if self.utterance_cb:
+                    with self.capture_lock:
+                        if len(self.capture) < SAMPLE_RATE * 90:
+                            # 用处理后（高通 + 增益）的样本做识别，语音更干净
+                            self.capture.extend(processed)
                 self._level(processed)
         except Exception as exc:
             logging.warning("音频通知处理失败：%s: %s", type(exc).__name__, exc)
@@ -359,7 +364,11 @@ class RemoteVoiceBridge:
         self.sync_wait = 0
         self._rx_count = 0
         self._rx_started = self._rx_ended = now
-        self.capture = []
+        if not self.hands_free:
+            # 长对话时遥控器会反复重开麦，不能每次都把已经收到的音频清掉
+            with self.capture_lock:
+                self.capture = []
+            self.speech_epoch += 1
         self._start_keepalive()
         self._hotkey(True)
         if self.hands_free:
@@ -443,6 +452,9 @@ class RemoteVoiceBridge:
         self.pending_sync = None
         self.decoder.reset()
         self.dsp.reset()
+        with self.capture_lock:
+            self.capture = []
+        self.speech_epoch += 1
         self._hotkey(True)          # 一直按住输入法热键
         self._write(MIC_OPEN)       # 请求遥控器持续推流
         self._status("长对话已开启（免手持）：直接说话，输入法会连续识别；再按一次语音键结束")
@@ -461,11 +473,11 @@ class RemoteVoiceBridge:
         self.pending_sync = None
         self._hotkey(False)
         self._monitor_stop.set()
-        if self.utterance_cb and self.capture:
-            samples = self.capture
-            self.capture = []
-            threading.Thread(target=self._deliver_utterance,
-                             args=(samples,), daemon=True).start()
+        if self.utterance_cb:
+            samples = self._take_capture()
+            if samples:
+                threading.Thread(target=self._deliver_utterance,
+                                 args=(samples,), daemon=True).start()
 
     def suspend_hotkey(self, settle=0.12):
         """长对话期间要按别的键：先松开热键让输入法把文字上屏。"""
@@ -578,17 +590,28 @@ class RemoteVoiceBridge:
             self._status("语音结束：%d 包 / %.2f 秒（%.1f 包/秒）" % (
                 self._rx_count, elapsed, self._rx_count / elapsed))
         self.stream_id = None
-        if self.utterance_cb and self.capture:
-            samples = self.capture
-            self.capture = []
-            threading.Thread(target=self._deliver_utterance,
-                             args=(samples,), daemon=True).start()
+        if self.utterance_cb:
+            samples = self._take_capture()
+            if samples:
+                threading.Thread(target=self._deliver_utterance,
+                                 args=(samples,), daemon=True).start()
 
     def _deliver_utterance(self, samples):
         try:
             self.utterance_cb(samples, SAMPLE_RATE)
         except Exception as exc:
             logging.warning("语音回调失败：%s: %s", type(exc).__name__, exc)
+
+    def snapshot(self):
+        """给实时识别用：已收到的音频副本、是否还在推流、这是第几段话。"""
+        with self.capture_lock:
+            return list(self.capture), self.streaming, self.speech_epoch
+
+    def _take_capture(self):
+        with self.capture_lock:
+            samples = self.capture
+            self.capture = []
+        return samples
 
     def _start_keepalive(self):
         """常驻保活线程：只在流开着的时候发 MIC_EXTEND。

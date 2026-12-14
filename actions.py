@@ -118,6 +118,22 @@ def type_text(text):
     return True
 
 
+def backspace(times=1):
+    """回删若干字符：实时识别改口时先把多余的字删掉。"""
+    count = max(0, int(times))
+    if not count:
+        return True
+    events = []
+    for _ in range(count):
+        events.append(_key_event(0x08))
+        events.append(_key_event(0x08, True))
+    for start in range(0, len(events), 400):
+        if not _send_inputs(events[start:start + 400]):
+            return False
+        time.sleep(0.005)
+    return True
+
+
 def copy_text(text):
     """把文本放进剪贴板。"""
     try:

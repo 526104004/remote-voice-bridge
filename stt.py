@@ -421,6 +421,8 @@ class SpeechToText:
 
         self._vad = None
         self._vad_window = 512
+        # 边收边认：还没上屏的那一截音频
+        self._stream_audio = None
         self._asr = None
         self._tagging = None
         self._speaker = None
@@ -435,6 +437,7 @@ class SpeechToText:
         self.last_refine_cost = 0.0
 
         self._asr_lock = threading.Lock()
+        self._stream_lock = threading.Lock()
         self._vad_lock = threading.Lock()
         self._refine_lock = threading.Lock()
         self._aux_lock = threading.Lock()
@@ -662,6 +665,63 @@ class SpeechToText:
             return [audio]
         segments = [seg for seg in segments if seg.size >= SAMPLE_RATE * 0.1]
         return segments or [audio]
+
+    # ---- 边收边认：边说话边出字 ----
+    #
+    # 不靠 VAD 切句：这台遥控器的音频偏轻，silero 经常一整天都判定「没人说话」，
+    # 拿 VAD 决定什么时候出字会变成一直不出字。改成「缓冲累积 + 反复整段认」：
+    # 每次把还没上屏的音频整段认一遍，只打这次新增的部分，改口了就回删几位。
+
+    def stream_reset(self):
+        """开始一段新的语音流。"""
+        with self._stream_lock:
+            self._stream_audio = None
+
+    def stream_append(self, samples):
+        """追加新收到的音频，返回缓冲里现在有多少秒。"""
+        import numpy as np
+
+        audio = np.asarray(samples, dtype=np.float32)
+        if audio.size == 0:
+            return self.stream_seconds()
+        with self._stream_lock:
+            if self._stream_audio is None or not self._stream_audio.size:
+                self._stream_audio = audio
+            else:
+                self._stream_audio = np.concatenate([self._stream_audio, audio])
+            return self._stream_audio.size / float(SAMPLE_RATE)
+
+    def stream_seconds(self):
+        with self._stream_lock:
+            if self._stream_audio is None:
+                return 0.0
+            return self._stream_audio.size / float(SAMPLE_RATE)
+
+    def stream_commit(self):
+        """这一截已经上屏，清空缓冲（长对话里防止越滚越慢）。"""
+        with self._stream_lock:
+            self._stream_audio = None
+
+    def stream_hypothesis(self):
+        """把当前缓冲整段认一遍，返回目前的文字（给前端做增量上屏）。"""
+        import numpy as np
+
+        with self._stream_lock:
+            audio = None if self._stream_audio is None else self._stream_audio.copy()
+        if audio is None or audio.size < SAMPLE_RATE * 0.25:
+            return ""
+        if not self._ensure_base():
+            return ""
+        peak = float(np.max(np.abs(audio))) or 1.0
+        if peak < 0.01:
+            return ""
+        audio = audio * min(8.0, 0.9 / peak)
+        with self._asr_lock:
+            stream = self._asr.create_stream()
+            stream.accept_waveform(SAMPLE_RATE, audio)
+            self._asr.decode_stream(stream)
+            text = (stream.result.text or "").strip()
+        return self._clean(text)
 
     # ---- 推理 ----
 
