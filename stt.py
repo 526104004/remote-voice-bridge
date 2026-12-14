@@ -715,11 +715,11 @@ class SpeechToText:
         self._inspect(audio, first)
 
         if not first:
-            # 模型有输出但被当噪声丢了，和「真的没声音」要分开报，否则没法排查
             if duration > 0.5:
                 heard = raw.strip()
                 if heard:
-                    self._status("模型只听到「%s」，判为噪声已丢弃（%.1f 秒 / 峰值 %.2f / RMS %.3f）"
+                    # 模型只吐了标点/符号，这种没法上屏
+                    self._status("模型只输出了符号「%s」，已忽略（%.1f 秒 / 峰值 %.2f / RMS %.3f）"
                                  % (heard[:20], duration, peak, rms), "warn")
                 else:
                     self._status("这段录音没有识别出文字（%.1f 秒 / 峰值 %.2f / RMS %.3f）"
@@ -850,28 +850,15 @@ class SpeechToText:
     # ---- 文本整理 ----
 
     def _clean(self, text):
-        return self._drop_loops(self._polish(text))
+        """只做排版整理。
 
-    @staticmethod
-    def _drop_loops(text):
-        """去掉模型在噪声上常见的「你好，你好，你好」式复读。"""
-        import re
-
-        if not text:
-            return ""
-        parts = [p for p in re.split(r"(?<=[，。！？])", text) if p]
-        kept = []
-        for part in parts:
-            if len(kept) >= 2 and kept[-1].strip() == part.strip() and kept[-2].strip() == part.strip():
-                continue
-            kept.append(part)
-        cleaned = "".join(kept).strip()
-        core = cleaned.strip("，。！？ ")
-        if len(core) >= 6 and len(set(core)) <= 3:
-            return ""
-        if core in INITIAL_PROMPT:
-            return ""
-        return cleaned
+        以前这里会把「你好，你好，你好」这类重复句当噪声幻觉清掉，
+        但用户真的会重复说同一句（测试连说五遍就整条被吞了）。
+        宁可多打几个字，也不能把说过的话丢掉。
+        """
+        text = self._polish(text)
+        # 只有一种情况仍然要清掉：模型把提示词本身回显出来（那不是用户说的话）
+        return "" if text.strip() == INITIAL_PROMPT else text
 
     @staticmethod
     def _polish(text):
