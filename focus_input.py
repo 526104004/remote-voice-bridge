@@ -62,6 +62,9 @@ def _client():
     """UIA 客户端创建一次就够，约 100ms。"""
     global _uia
     if _uia is None:
+        # comtypes 的 gen 缓存被清过（重装依赖后常见）就没有 UIAutomationClient，
+        # 先让它按 DLL 重新生成一次，再导入。
+        comtypes.client.GetModule("UIAutomationCore.dll")
         from comtypes.gen import UIAutomationClient as UIA
         _uia = comtypes.client.CreateObject(CLSID_CUIAUTOMATION,
                                             interface=UIA.IUIAutomation)

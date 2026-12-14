@@ -706,7 +706,8 @@ class SpeechToText:
                 text = (stream.result.text or "").strip()
                 if text:
                     pieces.append(text)
-        first = self._clean("".join(pieces))
+        raw = "".join(pieces)
+        first = self._clean(raw)
         self.last_cost = time.time() - started
         self.last_first = first
         self.last_text = first
@@ -714,8 +715,15 @@ class SpeechToText:
         self._inspect(audio, first)
 
         if not first:
+            # 模型有输出但被当噪声丢了，和「真的没声音」要分开报，否则没法排查
             if duration > 0.5:
-                self._status("这段录音没有识别出文字（%.1f 秒）" % duration, "warn")
+                heard = raw.strip()
+                if heard:
+                    self._status("模型只听到「%s」，判为噪声已丢弃（%.1f 秒 / 峰值 %.2f / RMS %.3f）"
+                                 % (heard[:20], duration, peak, rms), "warn")
+                else:
+                    self._status("这段录音没有识别出文字（%.1f 秒 / 峰值 %.2f / RMS %.3f）"
+                                 % (duration, peak, rms), "warn")
             return ""
 
         self._status("识别完成（%.1f 秒音频 / %.1f 秒 / 峰值 %.2f / RMS %.3f）：%s"
@@ -894,14 +902,24 @@ class SpeechToText:
 
     @staticmethod
     def _save_wav(audio):
+        import time
         import wave
 
         try:
             data = (audio * 32767).clip(-32768, 32767).astype("<i2").tobytes()
-            with wave.open(str(BASE / "_last_utterance.wav"), "wb") as handle:
-                handle.setnchannels(1)
-                handle.setsampwidth(2)
-                handle.setframerate(SAMPLE_RATE)
-                handle.writeframes(data)
+            keep = BASE / ".scratch" / "wav"
+            keep.mkdir(parents=True, exist_ok=True)
+            targets = [BASE / "_last_utterance.wav",
+                       keep / ("%s_%.1fs.wav" % (time.strftime("%H%M%S"),
+                                                 len(audio) / float(SAMPLE_RATE)))]
+            for path in targets:
+                with wave.open(str(path), "wb") as handle:
+                    handle.setnchannels(1)
+                    handle.setsampwidth(2)
+                    handle.setframerate(SAMPLE_RATE)
+                    handle.writeframes(data)
+            # 只留最近 40 段，别让调试录音把目录撑大
+            for old in sorted(keep.glob("*.wav"))[:-40]:
+                old.unlink(missing_ok=True)
         except Exception as exc:  # noqa: BLE001
             logging.warning("保存调试音频失败：%s", exc)
