@@ -358,6 +358,14 @@ class AppState:
                 if self.config.get("stt_copy", True):
                     actions.copy_text(self._stream_text)
             text = self._stream_text
+            try:
+                # 边听边出字不走 transcribe()，这里自己留一份录音，排查时才有东西可听
+                import numpy as np
+
+                if samples is not None and len(samples):
+                    engine._save_wav(np.asarray(samples, dtype=np.float32))
+            except Exception as exc:  # noqa: BLE001 - 存盘失败不影响上屏
+                self.add_log("保存调试录音失败：%s" % exc, "warning")
             engine.stream_commit()
             self._stream_epoch = -1
             self._stream_consumed = 0
