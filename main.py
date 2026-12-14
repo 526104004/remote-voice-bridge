@@ -366,7 +366,7 @@ class AppState:
             self._stream_text = ""
         if text:
             self.add_log("识别完成（边听边出字）：%s" % text)
-        else:
+        elif len(samples) / float(sample_rate or 16000) > 0.5:
             self.add_log("这段录音没有识别出文字", "warning")
 
     def _stt_worker(self):
